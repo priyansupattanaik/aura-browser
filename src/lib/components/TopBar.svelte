@@ -6,15 +6,11 @@
   
   let inputUrl = '';
 
-  // CRITICAL FIX: Watch the URL specifically. 
-  // Whenever activeTab.url changes (navigation, back, forward), update the input.
-  $: if (activeTab) {
-    // Only update if the input doesn't match the current tab (prevents overwriting while typing)
-    // We check if it's NOT focused or if it's a programmatic change
+  // Safe update of input URL
+  $: if (activeTab && activeTab.url) {
     if (document.activeElement !== document.querySelector('.address-input')) {
         inputUrl = activeTab.url === 'about:blank' ? '' : activeTab.url;
     }
-    // Force update if we just navigated (Back/Forward)
     if (activeTab.url !== inputUrl && activeTab.url !== 'about:blank') {
          inputUrl = activeTab.url;
     }
@@ -23,14 +19,11 @@
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter' && activeTab) {
       let query = inputUrl.trim();
-      
       const isUrl = query.includes('.') && !query.includes(' ');
       
       if (isUrl) {
         if (!query.startsWith('http')) query = 'https://' + query;
       } else {
-        // FIX: Use Google with 'igu=1' (Interface Global User).
-        // This is a known developer flag that often allows Google to load in iframes.
         query = `https://www.google.com/search?igu=1&q=${encodeURIComponent(query)}`;
       }
 
@@ -39,7 +32,8 @@
   }
 
   function handleReload() {
-    if (activeTabId) tabStore.reload(activeTabId);
+    // Basic reload trigger (re-navigates to current URL)
+    if (activeTab) tabStore.navigate(activeTab.id, activeTab.url);
   }
 </script>
 
@@ -52,9 +46,6 @@
         class="tab {tab.id === activeTabId ? 'active' : ''}"
         on:click={() => tabStore.setActive(tab.id)}
       >
-        {#if tab.isLoading}
-          <div class="spinner-small"></div>
-        {/if}
         <span class="tab-title">{tab.title}</span>
         
         <span 
@@ -70,8 +61,18 @@
   </div>
 
   <div class="nav-bar">
-    <button class="nav-btn" on:click={() => tabStore.goBack()} disabled={!activeTab || activeTab.currentIndex === 0}>←</button>
-    <button class="nav-btn" on:click={() => tabStore.goForward()} disabled={!activeTab || activeTab.currentIndex >= activeTab.history.length - 1}>→</button>
+    <button 
+      class="nav-btn" 
+      on:click={() => tabStore.goBack()} 
+      disabled={!activeTab || (activeTab?.currentIndex ?? 0) === 0}
+    >←</button>
+    
+    <button 
+      class="nav-btn" 
+      on:click={() => tabStore.goForward()} 
+      disabled={!activeTab || (activeTab?.currentIndex ?? 0) >= (activeTab?.history?.length ?? 1) - 1}
+    >→</button>
+
     <button class="nav-btn" on:click={handleReload}>↻</button>
     
     <input 
@@ -107,12 +108,4 @@
     padding: 8px 15px; color: #fff; font-size: 14px; outline: none; 
   }
   .address-input:focus { background: #151515; box-shadow: 0 0 0 2px #5a5a5a; }
-
-  .spinner-small {
-    width: 8px; height: 8px; border: 2px solid #888;
-    border-top: 2px solid transparent; border-radius: 50%;
-    animation: spin 1s linear infinite;
-    margin-right: 5px;
-  }
-  @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 </style>

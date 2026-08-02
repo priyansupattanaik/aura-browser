@@ -6,16 +6,20 @@ export interface Tab {
   title: string;
   url: string;
   isLoading: boolean;
+  history: string[]; // Restored
+  currentIndex: number; // Restored
 }
 
 function createTabStore() {
-  const defaultUrl = "https://www.google.com"; // Google will work now!
+  const defaultUrl = "https://www.google.com";
 
   const initialTab: Tab = {
     id: "1",
     title: "Google",
     url: defaultUrl,
     isLoading: false,
+    history: [defaultUrl],
+    currentIndex: 0,
   };
 
   const { subscribe, update } = writable<{ tabs: Tab[]; activeTabId: string }>({
@@ -26,7 +30,6 @@ function createTabStore() {
   return {
     subscribe,
 
-    // Add a new tab (UI Only)
     addTab: () =>
       update((state) => {
         const newId = Date.now().toString();
@@ -35,8 +38,9 @@ function createTabStore() {
           title: "New Tab",
           url: "https://www.google.com",
           isLoading: false,
+          history: ["https://www.google.com"],
+          currentIndex: 0,
         };
-        // Tell Rust to load this URL
         invoke("navigate_browser", { url: newTab.url });
         return {
           tabs: [...state.tabs, newTab],
@@ -48,7 +52,6 @@ function createTabStore() {
       update((state) => {
         const tab = state.tabs.find((t) => t.id === id);
         if (tab) {
-          // Switch the Rust View to this Tab's URL
           invoke("navigate_browser", { url: tab.url });
         }
         return { ...state, activeTabId: id };
@@ -63,6 +66,8 @@ function createTabStore() {
             title: "Google",
             url: defaultUrl,
             isLoading: false,
+            history: [defaultUrl],
+            currentIndex: 0,
           };
           invoke("navigate_browser", { url: defaultUrl });
           return { tabs: [resetTab], activeTabId: resetTab.id };
@@ -74,28 +79,70 @@ function createTabStore() {
         return { tabs: newTabs, activeTabId: newActive };
       }),
 
-    // NAVIGATE: The crucial function
     navigate: (id: string, url: string) =>
       update((state) => {
-        // 1. Tell Rust to browse
         invoke("navigate_browser", { url: url });
 
-        // 2. Update UI state
         return {
           ...state,
-          tabs: state.tabs.map((t) =>
-            t.id === id ? { ...t, url: url, title: "Loading..." } : t,
-          ),
+          tabs: state.tabs.map((t) => {
+            if (t.id !== id) return t;
+
+            // Logic: Slice history if we were in the middle, then add new URL
+            const newHistory = t.history.slice(0, t.currentIndex + 1);
+            newHistory.push(url);
+
+            return {
+              ...t,
+              url: url,
+              title: "Loading...",
+              history: newHistory,
+              currentIndex: newHistory.length - 1,
+            };
+          }),
         };
       }),
 
-    goBack: () => {
-      invoke("go_back_browser");
-    },
+    goBack: () =>
+      update((state) => {
+        invoke("go_back_browser");
+        return {
+          ...state,
+          tabs: state.tabs.map((t) => {
+            if (t.id === state.activeTabId && t.currentIndex > 0) {
+              const newIndex = t.currentIndex - 1;
+              return {
+                ...t,
+                currentIndex: newIndex,
+                url: t.history[newIndex],
+              };
+            }
+            return t;
+          }),
+        };
+      }),
 
-    goForward: () => {
-      invoke("go_forward_browser");
-    },
+    goForward: () =>
+      update((state) => {
+        invoke("go_forward_browser");
+        return {
+          ...state,
+          tabs: state.tabs.map((t) => {
+            if (
+              t.id === state.activeTabId &&
+              t.currentIndex < t.history.length - 1
+            ) {
+              const newIndex = t.currentIndex + 1;
+              return {
+                ...t,
+                currentIndex: newIndex,
+                url: t.history[newIndex],
+              };
+            }
+            return t;
+          }),
+        };
+      }),
   };
 }
 
